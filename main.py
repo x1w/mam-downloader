@@ -84,17 +84,22 @@ def getSnatchListIds(user: dict, type: str = 'sSat') -> list:
     return results
 
 def getTorrents(snatched: list = [], amount: int = 100):
+    """
+    Search for torrents from MAM API.
+    Returns list of torrent dicts with {id, size} sorted by size (smallest first).
+    """
     keepGoing = True
-    iteration = 0 
+    iteration = 0
     results = []
-    
+    seen_ids = set()
+
     while keepGoing:
         config.SEARCH['perpage'] = 100
         config.SEARCH['tor']['startNumber'] = iteration
 
         # Use search endpoint
         response = session.post(
-            f"{base_url}/tor/js/loadSearchJSONbasic.php", 
+            f"{base_url}/tor/js/loadSearchJSONbasic.php",
             headers=headers,
             json=config.SEARCH
         )
@@ -114,12 +119,16 @@ def getTorrents(snatched: list = [], amount: int = 100):
             id = str(torrent['id'])
 
             # Check if snatched already
-            if id in snatched or id in results:
+            if id in snatched or id in seen_ids:
                 continue
 
-            # Add if desired count hasn't been reached
+            # Add torrent info if desired count hasn't been reached
             if len(results) < amount:
-                results.append(id)
+                results.append({
+                    'id': id,
+                    'size': int(torrent.get('size', 0))  # Size in bytes
+                })
+                seen_ids.add(id)
 
         iteration += page_amt
 
@@ -127,20 +136,25 @@ def getTorrents(snatched: list = [], amount: int = 100):
         if len(results) >= amount:
             keepGoing = False
 
+    # Sort by size (smallest first) to prioritize easier-to-seed torrents
+    results.sort(key=lambda x: x['size'])
+
     return results
 
-def downloadBatch(ids: list) -> list:
+def downloadBatch(torrents: list) -> list:
     """
     Download torrents from MAM in batches.
+    Args:
+        torrents: List of dicts with {id, size}
     Returns list of paths to extracted .torrent files.
     All temporary files are stored in tmp/ directory.
     """
     torrent_files = []
 
     # Download in batches, the site only allows 100 at a time
-    for i in range(0, len(ids), 100):
-        batch = ids[i:i + 100]
-        tids = '&'.join([f'tids[]={id}' for id in batch])
+    for i in range(0, len(torrents), 100):
+        batch = torrents[i:i + 100]
+        tids = '&'.join([f'tids[]={t["id"]}' for t in batch])
 
         response = session.get(
             f"{base_url}/DownloadZips.php?type=batch&{tids}",
@@ -405,11 +419,26 @@ def main():
         if r["success"]:
             sendTelegramMessage(content="{} GB upload credit purchased.".format(r["amount"]))
 
-    # Skip if no more torrents should be added
-    if unsat >= limit:
-        print(f"You've reached your unsaturated torrent limit, not continuing.")
+    # Calculate how many torrents we can/should add
+    mam_available = limit - unsat  # How many more MAM allows
+
+    # If qBittorrent is available, calculate how many we need to reach target
+    if qb_logged_in:
+        qb_needed = max(0, config.MAMD_MIN_NEW_MAM_SEEDING - mam_new)
+        # Take minimum of MAM limit and qBittorrent need
+        amount = min(mam_available, qb_needed)
+        print(f"qBittorrent needs {qb_needed} more torrents to reach target of {config.MAMD_MIN_NEW_MAM_SEEDING}")
+    else:
+        amount = mam_available
+
+    # Skip if no torrents should be added
+    if amount <= 0:
+        if unsat >= limit:
+            print(f"You've reached your unsaturated torrent limit, not continuing.")
+        else:
+            print(f"Already at or above target of {config.MAMD_MIN_NEW_MAM_SEEDING} new MAM torrents.")
         return
-    
+
     # Create a list which we can check ids against to avoid duplicates
     skip_ids = []
     for value in config.SKIP:
@@ -420,18 +449,17 @@ def main():
             data[value] = getSnatchListIds(user, value)
             saveDataFile()
         skip_ids.extend(data[value])
-    
+
     skip_ids = list(set(skip_ids))
 
-    # Browse for torrents
-    amount = limit - unsat
-    print(f"Grabbing {amount} torrents with specified criteria")
-    ids = getTorrents(skip_ids, amount)
+    # Browse for torrents (sorted by size, smallest first)
+    print(f"Searching for {amount} smallest torrents matching criteria...")
+    torrents = getTorrents(skip_ids, amount)
 
     # Download grabbed torrents and add to qBittorrent
-    if ids:
-        print(f"Downloading batch of {len(ids)} torrents")
-        torrent_files = downloadBatch(ids)
+    if torrents:
+        print(f"Downloading {len(torrents)} torrents (smallest first for better seeding)")
+        torrent_files = downloadBatch(torrents)
 
         # Add torrents to qBittorrent if available and logged in
         if torrent_files and qb_logged_in:
