@@ -5,6 +5,7 @@ import os
 import math
 import time
 import zipfile
+import shutil
 
 session = requests.Session()
 headers = {}
@@ -125,32 +126,149 @@ def getTorrents(snatched: list = [], amount: int = 100):
 
     return results
 
-def downloadBatch(ids: list):
+def downloadBatch(ids: list) -> list:
+    """
+    Download torrents from MAM in batches.
+    Returns list of paths to extracted .torrent files.
+    """
+    torrent_files = []
+
     # Download in batches, the site only allows 100 at a time
     for i in range(0, len(ids), 100):
         batch = ids[i:i + 100]
         tids = '&'.join([f'tids[]={id}' for id in batch])
 
         response = session.get(
-            f"{base_url}/DownloadZips.php?type=batch&{tids}", 
+            f"{base_url}/DownloadZips.php?type=batch&{tids}",
             headers={**headers, "Content-Type": "application/x-zip"},
             timeout=30
         )
 
         # Write result to zip file
-        path = os.path.join(data_dir, f"batch_{time.time()}.zip")
-        with open(path, 'wb') as f:
-            f.write(response.content) 
+        zip_path = os.path.join(data_dir, f"batch_{time.time()}.zip")
+        with open(zip_path, 'wb') as f:
+            f.write(response.content)
 
-        # Extract to specified dir
+        # Extract torrent files
+        print(f"Extracting {zip_path}")
+        with zipfile.ZipFile(zip_path, 'r') as zf:
+            # Extract to temporary location in data_dir
+            extract_dir = os.path.join(data_dir, f"extracted_{time.time()}")
+            zf.extractall(extract_dir)
+
+            # Collect all .torrent files
+            for root, dirs, files in os.walk(extract_dir):
+                for file in files:
+                    if file.endswith('.torrent'):
+                        torrent_files.append(os.path.join(root, file))
+
+        # Also extract to AUTO_EXTRACT_DIR if configured
         if config.AUTO_EXTRACT_DIR:
-            print(f"Extracting {path} to {config.AUTO_EXTRACT_DIR}")
-            with zipfile.ZipFile(path, 'r') as f:
+            print(f"Extracting {zip_path} to {config.AUTO_EXTRACT_DIR}")
+            with zipfile.ZipFile(zip_path, 'r') as f:
                 f.extractall(config.AUTO_EXTRACT_DIR)
-            if config.AUTO_DEL_BATCH:
-                os.remove(path)
+
+        # Clean up zip file if configured
+        if config.AUTO_DEL_BATCH:
+            os.remove(zip_path)
 
         time.sleep(5)
+
+    return torrent_files
+
+# ---------- QBITTORRENT INTEGRATION ----------
+
+def login_qb(qb_session: requests.Session) -> bool:
+    """Login to qBittorrent and return success status"""
+    if not config.QBT_USERNAME or not config.QBT_PASSWORD:
+        print("QBT_USERNAME or QBT_PASSWORD not set in environment")
+        return False
+
+    qb_session.headers.update({"Referer": f"{config.QBT_BASE_URL}/"})
+
+    try:
+        resp = qb_session.post(
+            f"{config.QBT_BASE_URL}/api/v2/auth/login",
+            data={"username": config.QBT_USERNAME, "password": config.QBT_PASSWORD},
+            timeout=10,
+        )
+        if resp.text.strip() != "Ok.":
+            print(f"qBittorrent login failed: {resp.status_code} {resp.text}")
+            return False
+        return True
+    except Exception as e:
+        print(f"Error connecting to qBittorrent: {e}")
+        return False
+
+def get_seeding_torrents(qb_session: requests.Session) -> list:
+    """Get list of all seeding torrents from qBittorrent"""
+    try:
+        resp = qb_session.get(
+            f"{config.QBT_BASE_URL}/api/v2/torrents/info",
+            params={"filter": "seeding"},
+            timeout=15,
+        )
+        resp.raise_for_status()
+        return resp.json()
+    except Exception as e:
+        print(f"Error fetching seeding torrents: {e}")
+        return []
+
+def count_new_mam_torrents(qb_session: requests.Session) -> tuple:
+    """
+    Count MAM torrents in qBittorrent.
+    Returns (total_mam_count, new_mam_count) where new = seeding < threshold days
+    """
+    torrents = get_seeding_torrents(qb_session)
+
+    three_days_sec = config.MAMD_SEEDING_DAYS_THRESHOLD * 24 * 60 * 60
+    mam_total = 0
+    mam_new = 0
+
+    for t in torrents:
+        tracker = str(t.get("tracker", "")).lower()
+        if config.MAMD_MAM_TRACKER_SUBSTRING not in tracker:
+            continue
+
+        mam_total += 1
+        seeding_time = int(t.get("seeding_time", 0))
+
+        if 0 <= seeding_time < three_days_sec:
+            mam_new += 1
+
+    return mam_total, mam_new
+
+def add_torrents_to_qb(qb_session: requests.Session, torrent_files: list) -> int:
+    """
+    Add torrent files to qBittorrent with configured category.
+    Returns count of successfully added torrents.
+    """
+    added_count = 0
+
+    for torrent_path in torrent_files:
+        try:
+            with open(torrent_path, 'rb') as f:
+                files = {'torrents': f}
+                data = {'category': config.MAMD_QBT_CATEGORY}
+
+                resp = qb_session.post(
+                    f"{config.QBT_BASE_URL}/api/v2/torrents/add",
+                    files=files,
+                    data=data,
+                    timeout=10,
+                )
+
+                if resp.text.strip() == "Ok.":
+                    added_count += 1
+                    print(f"Added torrent: {os.path.basename(torrent_path)}")
+                else:
+                    print(f"Failed to add torrent: {os.path.basename(torrent_path)} - {resp.text}")
+        except Exception as e:
+            print(f"Error adding torrent {torrent_path}: {e}")
+
+    return added_count
+
+# ---------- TELEGRAM NOTIFICATIONS ----------
 
 def sendTelegramMessage(content: str = None, fields: dict = None):
     # Skip if not configured
@@ -190,18 +308,54 @@ def main():
     # Check if we can get user details correctly
     user = getUserDetails()
     if not user:
-        print("Invalid MyAnonaMouse session ID provided, set this value in config.py")
+        print("Invalid MyAnonaMouse session ID provided, set MAMD_MAM_ID environment variable")
         return
-        
-    # Check if anything should be done 
-    unsat = user['unsat']['count'] 
-    limit = user['unsat']['limit']
 
     # Create data file with base data if doesn't exist
     if not data:
         data["lastDonate"] = 0
         data["statsLastSend"] = 0
+        data["lastMonitorNotification"] = 0
+        data["lastStatusBelow"] = False
         saveDataFile()
+
+    # Initialize qBittorrent session
+    qb_session = requests.Session()
+    qb_logged_in = login_qb(qb_session)
+
+    # ---------- MONITOR QBITTORRENT FOR LOW SEED COUNT ----------
+    if qb_logged_in:
+        mam_total, mam_new = count_new_mam_torrents(qb_session)
+        print(f"qBittorrent: {mam_new} new MAM torrents (< {config.MAMD_SEEDING_DAYS_THRESHOLD} days), {mam_total} total MAM torrents")
+
+        below_threshold = mam_new < config.MAMD_MIN_NEW_MAM_SEEDING
+        should_notify = False
+
+        if below_threshold:
+            # If we just dropped below threshold, notify immediately
+            if not data.get("lastStatusBelow", False):
+                should_notify = True
+            # Or if we've been below for a while, remind once per cooldown
+            elif time.time() - data.get("lastMonitorNotification", 0) >= config.MAMD_NOTIFY_COOLDOWN_SEC:
+                should_notify = True
+
+        if should_notify:
+            sendTelegramMessage(
+                content=f"⚠️ MAM new-seed count below target",
+                fields={
+                    f"New MAM torrents (< {config.MAMD_SEEDING_DAYS_THRESHOLD} days)": str(mam_new),
+                    "Target new MAM torrents": str(config.MAMD_MIN_NEW_MAM_SEEDING),
+                    "Total MAM torrents seeding": str(mam_total)
+                }
+            )
+            data["lastMonitorNotification"] = time.time()
+
+        data["lastStatusBelow"] = below_threshold
+        saveDataFile()
+
+    # ---------- STANDARD MAM OPERATIONS ----------
+    unsat = user['unsat']['count']
+    limit = user['unsat']['limit']
 
     # Send a webhook containing stats
     if config.STATS_NOTIFICATION_INTERVAL:
@@ -254,11 +408,45 @@ def main():
     amount = limit - unsat
     print(f"Grabbing {amount} torrents with specified criteria")
     ids = getTorrents(skip_ids, amount)
-    
-    # Download grabbed torrents
+
+    # Download grabbed torrents and add to qBittorrent
     if ids:
         print(f"Downloading batch of {len(ids)} torrents")
-        downloadBatch(ids)
+        torrent_files = downloadBatch(ids)
+
+        # Add torrents to qBittorrent if available and logged in
+        if torrent_files and qb_logged_in:
+            print(f"Adding {len(torrent_files)} torrents to qBittorrent")
+            added_count = add_torrents_to_qb(qb_session, torrent_files)
+
+            if added_count > 0:
+                sendTelegramMessage(
+                    content=f"✅ Auto-download complete",
+                    fields={
+                        "Torrents added to qBittorrent": str(added_count),
+                        "Category": config.MAMD_QBT_CATEGORY
+                    }
+                )
+
+            # Clean up extracted torrent file directories
+            cleaned_dirs = set()
+            for torrent_file in torrent_files:
+                # Find the extracted_* directory
+                parts = torrent_file.split(os.sep)
+                for i, part in enumerate(parts):
+                    if part.startswith("extracted_"):
+                        extract_dir = os.sep.join(parts[:i+1])
+                        if extract_dir not in cleaned_dirs:
+                            try:
+                                shutil.rmtree(extract_dir)
+                                cleaned_dirs.add(extract_dir)
+                                print(f"Cleaned up: {extract_dir}")
+                            except Exception as e:
+                                print(f"Could not clean up {extract_dir}: {e}")
+                        break
+
+        elif torrent_files and not qb_logged_in:
+            print(f"Warning: Downloaded {len(torrent_files)} torrents but could not connect to qBittorrent")
 
 if __name__ == "__main__":
     main()

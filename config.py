@@ -40,3 +40,20 @@ SEARCH = {
         "unit": SIZE_UNIT
     }
 }
+
+# ---------- QBITTORRENT INTEGRATION ----------
+QBT_BASE_URL = os.environ.get("QBT_BASE_URL", "http://qb.lan")
+QBT_USERNAME = os.environ.get("QBT_USERNAME", "")
+QBT_PASSWORD = os.environ.get("QBT_PASSWORD", "")
+# Category to assign auto-downloaded torrents in qBittorrent
+MAMD_QBT_CATEGORY = os.environ.get("MAMD_QBT_CATEGORY", "mam-auto")
+
+# ---------- MONITORING & AUTO-DOWNLOAD ----------
+# Tracker substring to identify MAM torrents in qBittorrent
+MAMD_MAM_TRACKER_SUBSTRING = os.environ.get("MAMD_MAM_TRACKER_SUBSTRING", "myanonamouse")
+# Minimum number of "new" MAM torrents to maintain (alert if below this)
+MAMD_MIN_NEW_MAM_SEEDING = int(os.environ.get("MAMD_MIN_NEW_MAM_SEEDING", "130"))
+# Define "new" as torrents seeding less than this many days
+MAMD_SEEDING_DAYS_THRESHOLD = int(os.environ.get("MAMD_SEEDING_DAYS_THRESHOLD", "3"))
+# Cooldown between alert notifications while below threshold (seconds)
+MAMD_NOTIFY_COOLDOWN_SEC = int(os.environ.get("MAMD_NOTIFY_COOLDOWN_SEC", "3600"))

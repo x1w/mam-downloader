@@ -164,3 +164,7 @@ cython_debug/
 config.py
 notes.txt
 storage/
+logs/
+
+# Allow .env.example to be committed
+!.env.example
