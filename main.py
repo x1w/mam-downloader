@@ -166,16 +166,9 @@ def downloadBatch(ids: list) -> list:
                     if file.endswith('.torrent'):
                         torrent_files.append(os.path.join(root, file))
 
-        # Also extract to AUTO_EXTRACT_DIR if configured
-        if config.AUTO_EXTRACT_DIR:
-            print(f"Extracting {zip_path} to {config.AUTO_EXTRACT_DIR}")
-            with zipfile.ZipFile(zip_path, 'r') as f:
-                f.extractall(config.AUTO_EXTRACT_DIR)
-
-        # Clean up zip file if configured
-        if config.AUTO_DEL_BATCH:
-            os.remove(zip_path)
-            print(f"Deleted zip: {zip_path}")
+        # Delete zip file (will be cleaned up with tmp/ anyway)
+        os.remove(zip_path)
+        print(f"Deleted zip: {zip_path}")
 
         time.sleep(5)
 

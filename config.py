@@ -12,10 +12,6 @@ TELEGRAM_CHAT_ID = os.environ.get("MAMD_TELEGRAM_CHAT_ID", "")
 STATS_NOTIFICATION_INTERVAL = int(os.environ.get("MAMD_STATS_NOTIFICATION_INTERVAL", "3600"))
 
 # ---------- AUTOMATIONS ----------
-# Automatically extract downloaded torrents to specified directory (leave blank to disable)
-AUTO_EXTRACT_DIR = os.environ.get("MAMD_AUTO_EXTRACT_DIR", "")
-# Automatically delete batch archive files once extracted
-AUTO_DEL_BATCH = os.environ.get("MAMD_AUTO_DEL_BATCH", "True").lower() == "true"
 # Automatically spend remaining bonus points on upload
 AUTO_SPEND_POINTS = os.environ.get("MAMD_AUTO_SPEND_POINTS", "False").lower() == "true"
 
