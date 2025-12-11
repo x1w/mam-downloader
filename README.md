@@ -14,7 +14,113 @@ Automated monitoring and downloading system for MyAnonaMouse (MAM) torrents with
 
 ## Installation
 
-### 1. Clone the repository
+You can run MAM Downloader either as a Docker container (recommended) or as a standalone Python script.
+
+### Option 1: Docker Deployment (Recommended)
+
+**Benefits:**
+- Runs through same VPN as qBittorrent (via gluetun network sharing)
+- Isolated environment with all dependencies
+- Easy integration with existing Docker stack
+- Automatic restarts and scheduling via Docker
+
+#### 1. Add to your docker-compose.yml
+
+Add the mam-downloader service to your existing `docker-compose.yml`:
+
+```yaml
+  mam-downloader:
+    build: /opt/automations/mam-downloader
+    container_name: mam-downloader
+    restart: unless-stopped
+    network_mode: "service:gluetun"  # Routes through VPN
+    depends_on:
+      - gluetun
+      - qbittorrent
+    environment:
+      # MAM Session
+      - MAMD_MAM_ID=${MAMD_MAM_ID}
+      # Telegram
+      - MAMD_TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - MAMD_TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
+      # qBittorrent (via localhost on shared network)
+      - QBT_BASE_URL=http://127.0.0.1:8080
+      - QBT_USERNAME=${QBT_USERNAME}
+      - QBT_PASSWORD=${QBT_PASSWORD}
+      - MAMD_QBT_CATEGORY=mam-auto
+      # Monitoring
+      - MAMD_MIN_NEW_MAM_SEEDING=130
+      - MAMD_SEEDING_DAYS_THRESHOLD=3
+      - MAMD_NOTIFY_COOLDOWN_SEC=3600
+      # Search
+      - MAMD_SKIP=sSat,unsat
+      - MAMD_SEARCH_TYPE=fl-VIP
+      - TZ=America/New_York
+    volumes:
+      - /srv/dev-disk-by-uuid-ea11996d-71d4-488a-ae6d-da507b74de1b/data/appdata/mam-downloader/storage:/app/storage
+      - /srv/dev-disk-by-uuid-ea11996d-71d4-488a-ae6d-da507b74de1b/data/appdata/mam-downloader/logs:/app/logs
+```
+
+See `docker-compose.example.yml` for the complete service definition.
+
+#### 2. Add environment variables to your `.env` file
+
+```bash
+# MAM Downloader Configuration
+MAMD_MAM_ID=your_mam_session_cookie
+QBT_USERNAME=admin
+QBT_PASSWORD=your_password
+TELEGRAM_BOT_TOKEN=your_bot_token
+TELEGRAM_CHAT_ID=your_chat_id
+```
+
+#### 3. Create data directories
+
+```bash
+mkdir -p /srv/dev-disk-by-uuid-ea11996d-71d4-488a-ae6d-da507b74de1b/data/appdata/mam-downloader/{storage,logs}
+```
+
+#### 4. Build and start the container
+
+```bash
+cd /path/to/your/docker-compose.yml
+docker-compose build mam-downloader
+docker-compose up -d mam-downloader
+```
+
+#### 5. Set up cron in the container
+
+The container runs as a long-lived service. To run it on a schedule, use one of these options:
+
+**Option A: Docker restart policy with external cron**
+```bash
+# Add to host crontab
+0 * * * * docker restart mam-downloader
+```
+
+**Option B: Run as cron inside container (modify Dockerfile)**
+```dockerfile
+# Add to Dockerfile
+RUN apt-get update && apt-get install -y cron
+COPY crontab /etc/cron.d/mam-downloader
+CMD ["cron", "-f"]
+```
+
+#### 6. View logs
+
+```bash
+# Container logs
+docker logs -f mam-downloader
+
+# Application logs
+docker exec mam-downloader tail -f /app/logs/cron.log
+```
+
+---
+
+### Option 2: Standalone Python Script
+
+#### 1. Clone the repository
 
 ```bash
 cd /opt/automations
@@ -22,13 +128,13 @@ git clone <repository-url> mam-downloader
 cd mam-downloader
 ```
 
-### 2. Install dependencies
+#### 2. Install dependencies
 
 ```bash
 pip3 install -r requirements.txt
 ```
 
-### 3. Configure environment variables
+#### 3. Configure environment variables
 
 ```bash
 # Copy example configuration
@@ -48,13 +154,13 @@ nano /opt/automations/mam_downloader.env
 
 See `.env.example` for all available options.
 
-### 4. Make script executable
+#### 4. Make script executable
 
 ```bash
 chmod +x run_mam_downloader.sh
 ```
 
-### 5. Set up cron job
+#### 5. Set up cron job
 
 ```bash
 crontab -e
@@ -66,11 +172,13 @@ Add this line to run every hour:
 0 * * * * /opt/automations/mam-downloader/run_mam_downloader.sh >> /opt/automations/mam-downloader/logs/cron.log 2>&1
 ```
 
-### 6. Create logs directory
+#### 6. Create logs directory
 
 ```bash
 mkdir -p /opt/automations/mam-downloader/logs
 ```
+
+---
 
 ## How It Works
 

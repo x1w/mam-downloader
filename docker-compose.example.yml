@@ -1,0 +1,50 @@
+# Add this service to your existing docker-compose.yml
+
+  mam-downloader:
+    build: /opt/automations/mam-downloader
+    container_name: mam-downloader
+    restart: unless-stopped
+    # Share network namespace with gluetun (routes through VPN)
+    network_mode: "service:gluetun"
+    depends_on:
+      - gluetun
+      - qbittorrent
+    environment:
+      # MAM Session
+      - MAMD_MAM_ID=${MAMD_MAM_ID}
+
+      # Telegram Notifications
+      - MAMD_TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}
+      - MAMD_TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}
+      - MAMD_STATS_NOTIFICATION_INTERVAL=3600
+
+      # qBittorrent Connection (via localhost since same network namespace)
+      - QBT_BASE_URL=http://127.0.0.1:8080
+      - QBT_USERNAME=${QBT_USERNAME}
+      - QBT_PASSWORD=${QBT_PASSWORD}
+      - MAMD_QBT_CATEGORY=mam-auto
+
+      # Monitoring & Auto-Download
+      - MAMD_MIN_NEW_MAM_SEEDING=130
+      - MAMD_SEEDING_DAYS_THRESHOLD=3
+      - MAMD_MAM_TRACKER_SUBSTRING=myanonamouse
+      - MAMD_NOTIFY_COOLDOWN_SEC=3600
+
+      # Automations
+      - MAMD_AUTO_SPEND_POINTS=false
+
+      # Search Criteria
+      - MAMD_SKIP=sSat,unsat
+      - MAMD_SEARCH_TYPE=fl-VIP
+      - MAMD_MIN_SIZE=0
+      - MAMD_MAX_SIZE=0
+      - MAMD_SIZE_UNIT=1048576
+
+      - TZ=America/New_York
+    volumes:
+      # Persistent storage for state tracking
+      - /srv/dev-disk-by-uuid-ea11996d-71d4-488a-ae6d-da507b74de1b/data/appdata/mam-downloader/storage:/app/storage
+      # Logs directory
+      - /srv/dev-disk-by-uuid-ea11996d-71d4-488a-ae6d-da507b74de1b/data/appdata/mam-downloader/logs:/app/logs
+      # Optional: Mount mousehole state to share MAM cookie (read-only)
+      # - /srv/dev-disk-by-uuid-ea11996d-71d4-488a-ae6d-da507b74de1b/data/appdata/mousehole:/mousehole:ro

@@ -1,0 +1,35 @@
+# Git
+.git
+.gitignore
+
+# Python
+__pycache__
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Application data
+storage/
+tmp/
+logs/
+*.log
+
+# Environment
+.env
+.env.example
+config.py
+
+# Documentation
+README.md
+*.md
+
+# Scripts
+run_mam_downloader.sh
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
