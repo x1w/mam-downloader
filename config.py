@@ -2,8 +2,9 @@
 # Session
 MAM_ID = "" # MyAnonaMouse session, create one here: https://www.myanonamouse.net/preferences/index.php?view=security
 
-# Webhook
-DISCORD_WEBHOOK = "" # Discord webhook link for notifications (leave blank to disable)
+# Telegram Notifications
+TELEGRAM_BOT_TOKEN = "" # Telegram bot token (leave blank to disable notifications)
+TELEGRAM_CHAT_ID = "" # Telegram chat ID (numeric ID as string)
 STATS_NOTIFICATION_INTERVAL = 60 * 60 # Time in seconds the script should wait until sending another statistics update (False to disable)
 
 # Automations

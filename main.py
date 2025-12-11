@@ -5,7 +5,6 @@ import os
 import math
 import time
 import zipfile
-from discord import SyncWebhook, Embed
 
 session = requests.Session()
 headers = {}
@@ -153,27 +152,39 @@ def downloadBatch(ids: list):
 
         time.sleep(5)
 
-def sendWebhook(content: str = None, fields: dict = None):
-    url = config.DISCORD_WEBHOOK
-    # Skip if no url set in configuration
-    if not url:
+def sendTelegramMessage(content: str = None, fields: dict = None):
+    # Skip if not configured
+    if not config.TELEGRAM_BOT_TOKEN or not config.TELEGRAM_CHAT_ID:
         return
-    
-    # Webhook
-    webhook = SyncWebhook.from_url(config.DISCORD_WEBHOOK)
-    embed = Embed(
-        color=14858496,
-        description=content,
-    )
-    embed.set_author(name="MyAnonaMouse Helper")
-    embed.set_thumbnail(url="https://i.imgur.com/unDUs13.png")
 
-    # Dynamically add fields
+    # Build message text
+    lines = ["📚 MyAnonaMouse Helper"]
+
+    if content:
+        lines.append("")
+        lines.append(content)
+
+    # Add fields as key-value pairs
     if fields:
+        lines.append("")
         for name, value in fields.items():
-            embed.add_field(name=name, value=value, inline=True)
+            lines.append(f"{name}: {value}")
 
-    webhook.send(embed=embed)
+    message_text = "\n".join(lines)
+
+    # Send to Telegram
+    url = f"https://api.telegram.org/bot{config.TELEGRAM_BOT_TOKEN}/sendMessage"
+    payload = {
+        "chat_id": config.TELEGRAM_CHAT_ID,
+        "text": message_text,
+        "disable_web_page_preview": True,
+    }
+
+    try:
+        response = requests.post(url, json=payload, timeout=10)
+        response.raise_for_status()
+    except Exception as e:
+        print(f"Error sending Telegram message: {e}")
 
 def main():
     # Check if we can get user details correctly
@@ -201,7 +212,7 @@ def main():
             downloaded =  user["downloaded_bytes"]
             ratio =  math.inf if downloaded == 0 else uploaded / downloaded
 
-            sendWebhook(fields={
+            sendTelegramMessage(fields={
                 "Uploaded": user['uploaded'],
                 "Downloaded": user['downloaded'],
                 "Ratio": f"{ratio:.2f}"
@@ -217,9 +228,9 @@ def main():
             headers=headers
         ).json()
 
-        # Extract results and send to webhook
+        # Extract results and send to telegram
         if r["success"]:
-            sendWebhook(content="{} GB upload credit purchased.".format(r["amount"]))
+            sendTelegramMessage(content="{} GB upload credit purchased.".format(r["amount"]))
 
     # Skip if no more torrents should be added
     if unsat >= limit:
