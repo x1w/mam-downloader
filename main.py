@@ -12,12 +12,15 @@ headers = {}
 freshLoad = True
 base_url = "https://www.myanonamouse.net"
 data_dir = "storage"
+tmp_dir = "tmp"
 storage_path = "storage/data.json"
 data = {}
 
-# Create data dir
+# Create data and tmp directories
 if not os.path.exists(data_dir):
     os.mkdir(data_dir)
+if not os.path.exists(tmp_dir):
+    os.mkdir(tmp_dir)
 
 # Load previously saved data
 if os.path.exists(storage_path):
@@ -130,6 +133,7 @@ def downloadBatch(ids: list) -> list:
     """
     Download torrents from MAM in batches.
     Returns list of paths to extracted .torrent files.
+    All temporary files are stored in tmp/ directory.
     """
     torrent_files = []
 
@@ -144,16 +148,16 @@ def downloadBatch(ids: list) -> list:
             timeout=30
         )
 
-        # Write result to zip file
-        zip_path = os.path.join(data_dir, f"batch_{time.time()}.zip")
+        # Write result to zip file in tmp/
+        zip_path = os.path.join(tmp_dir, f"batch_{time.time()}.zip")
         with open(zip_path, 'wb') as f:
             f.write(response.content)
 
-        # Extract torrent files
+        # Extract torrent files to tmp/
         print(f"Extracting {zip_path}")
         with zipfile.ZipFile(zip_path, 'r') as zf:
-            # Extract to temporary location in data_dir
-            extract_dir = os.path.join(data_dir, f"extracted_{time.time()}")
+            # Extract to temporary location in tmp_dir
+            extract_dir = os.path.join(tmp_dir, f"extracted_{time.time()}")
             zf.extractall(extract_dir)
 
             # Collect all .torrent files
@@ -171,6 +175,7 @@ def downloadBatch(ids: list) -> list:
         # Clean up zip file if configured
         if config.AUTO_DEL_BATCH:
             os.remove(zip_path)
+            print(f"Deleted zip: {zip_path}")
 
         time.sleep(5)
 
@@ -267,6 +272,27 @@ def add_torrents_to_qb(qb_session: requests.Session, torrent_files: list) -> int
             print(f"Error adding torrent {torrent_path}: {e}")
 
     return added_count
+
+def cleanup_tmp_directory():
+    """
+    Clean up all temporary files and directories in tmp/.
+    Called after processing is complete.
+    """
+    try:
+        if os.path.exists(tmp_dir):
+            for item in os.listdir(tmp_dir):
+                item_path = os.path.join(tmp_dir, item)
+                try:
+                    if os.path.isfile(item_path):
+                        os.remove(item_path)
+                        print(f"Cleaned up file: {item_path}")
+                    elif os.path.isdir(item_path):
+                        shutil.rmtree(item_path)
+                        print(f"Cleaned up directory: {item_path}")
+                except Exception as e:
+                    print(f"Could not clean up {item_path}: {e}")
+    except Exception as e:
+        print(f"Error during tmp cleanup: {e}")
 
 # ---------- TELEGRAM NOTIFICATIONS ----------
 
@@ -428,25 +454,14 @@ def main():
                     }
                 )
 
-            # Clean up extracted torrent file directories
-            cleaned_dirs = set()
-            for torrent_file in torrent_files:
-                # Find the extracted_* directory
-                parts = torrent_file.split(os.sep)
-                for i, part in enumerate(parts):
-                    if part.startswith("extracted_"):
-                        extract_dir = os.sep.join(parts[:i+1])
-                        if extract_dir not in cleaned_dirs:
-                            try:
-                                shutil.rmtree(extract_dir)
-                                cleaned_dirs.add(extract_dir)
-                                print(f"Cleaned up: {extract_dir}")
-                            except Exception as e:
-                                print(f"Could not clean up {extract_dir}: {e}")
-                        break
+            # Clean up all temporary files in tmp/
+            print("Cleaning up temporary files...")
+            cleanup_tmp_directory()
 
         elif torrent_files and not qb_logged_in:
             print(f"Warning: Downloaded {len(torrent_files)} torrents but could not connect to qBittorrent")
+            # Still clean up tmp even if qBittorrent failed
+            cleanup_tmp_directory()
 
 if __name__ == "__main__":
     main()

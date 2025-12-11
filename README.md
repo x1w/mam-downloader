@@ -208,9 +208,26 @@ mam-downloader/
 ├── README.md                  # This file
 ├── storage/                   # Data persistence
 │   └── data.json             # State tracking
+├── tmp/                       # Temporary files (auto-created, auto-cleaned)
+│   ├── batch_*.zip           # Downloaded batch files (deleted after processing)
+│   └── extracted_*/          # Extracted .torrent files (deleted after adding to qBittorrent)
 └── logs/                      # Log files (create manually)
     └── cron.log              # Cron execution logs
 ```
+
+### Temporary File Handling
+
+The `tmp/` directory is used for all temporary operations:
+
+1. **Batch Downloads**: MAM batch zip files are downloaded to `tmp/batch_<timestamp>.zip`
+2. **Extraction**: Zip contents are extracted to `tmp/extracted_<timestamp>/`
+3. **Processing**: .torrent files are read from extracted folders and added to qBittorrent
+4. **Cleanup**: After successfully adding torrents to qBittorrent:
+   - Zip files are deleted (if `MAMD_AUTO_DEL_BATCH=true`)
+   - All extracted directories are removed
+   - All temporary files are cleaned up
+
+The `tmp/` directory is automatically created on first run and cleaned after each execution.
 
 ## Security Notes
 

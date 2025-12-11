@@ -165,6 +165,7 @@ config.py
 notes.txt
 storage/
 logs/
+tmp/
 
 # Allow .env.example to be committed
 !.env.example
