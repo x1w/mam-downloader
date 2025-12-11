@@ -83,6 +83,41 @@ def getSnatchListIds(user: dict, type: str = 'sSat') -> list:
 
     return results
 
+def parse_size_to_bytes(size_str: str) -> int:
+    """
+    Parse MAM API size string (e.g., "310.9 KiB", "1.5 GiB") to bytes.
+    Returns 0 if parsing fails.
+    """
+    if not size_str:
+        return 0
+
+    try:
+        # Remove extra spaces and split into number and unit
+        parts = size_str.strip().split()
+        if len(parts) != 2:
+            return 0
+
+        value = float(parts[0])
+        unit = parts[1].upper()
+
+        # Convert to bytes based on unit
+        multipliers = {
+            'B': 1,
+            'KB': 1000,
+            'KIB': 1024,
+            'MB': 1000 ** 2,
+            'MIB': 1024 ** 2,
+            'GB': 1000 ** 3,
+            'GIB': 1024 ** 3,
+            'TB': 1000 ** 4,
+            'TIB': 1024 ** 4,
+        }
+
+        multiplier = multipliers.get(unit, 0)
+        return int(value * multiplier)
+    except (ValueError, AttributeError):
+        return 0
+
 def getTorrents(snatched: list = [], amount: int = 100):
     """
     Search for torrents from MAM API.
@@ -124,9 +159,11 @@ def getTorrents(snatched: list = [], amount: int = 100):
 
             # Add torrent info if desired count hasn't been reached
             if len(results) < amount:
+                size_str = torrent.get('size', '0')
+                size_bytes = parse_size_to_bytes(size_str)
                 results.append({
                     'id': id,
-                    'size': int(torrent.get('size', 0))  # Size in bytes
+                    'size': size_bytes  # Size in bytes
                 })
                 seen_ids.add(id)
 
