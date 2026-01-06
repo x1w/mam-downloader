@@ -29,6 +29,7 @@
       - MAMD_SEEDING_DAYS_THRESHOLD=3
       - MAMD_MAM_TRACKER_SUBSTRING=myanonamouse
       - MAMD_NOTIFY_COOLDOWN_SEC=3600
+      - MAMD_MAX_TORRENT_SIZE=0
 
       # Automations
       - MAMD_AUTO_SPEND_POINTS=false

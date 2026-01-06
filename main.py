@@ -122,11 +122,15 @@ def getTorrents(snatched: list = [], amount: int = 100):
     """
     Search for torrents from MAM API.
     Returns list of torrent dicts with {id, size} sorted by size (smallest first).
+    Filters out torrents larger than MAMD_MAX_TORRENT_SIZE (if configured).
     """
     keepGoing = True
     iteration = 0
     results = []
     seen_ids = set()
+
+    # Convert max size from MB to bytes (0 = no limit)
+    max_size_bytes = config.MAMD_MAX_TORRENT_SIZE * 1024 * 1024 if config.MAMD_MAX_TORRENT_SIZE > 0 else 0
 
     while keepGoing:
         config.SEARCH['perpage'] = 100
@@ -157,10 +161,17 @@ def getTorrents(snatched: list = [], amount: int = 100):
             if id in snatched or id in seen_ids:
                 continue
 
+            # Parse size
+            size_str = torrent.get('size', '0')
+            size_bytes = parse_size_to_bytes(size_str)
+
+            # Skip if torrent exceeds max size limit
+            if max_size_bytes > 0 and size_bytes > max_size_bytes:
+                print(f"Skipping torrent {id} - size {size_str} exceeds limit of {config.MAMD_MAX_TORRENT_SIZE} MB")
+                continue
+
             # Add torrent info if desired count hasn't been reached
             if len(results) < amount:
-                size_str = torrent.get('size', '0')
-                size_bytes = parse_size_to_bytes(size_str)
                 results.append({
                     'id': id,
                     'size': size_bytes  # Size in bytes
@@ -169,12 +180,15 @@ def getTorrents(snatched: list = [], amount: int = 100):
 
         iteration += page_amt
 
-        # Stop search if desired count reached, <future> or no more results
+        # Stop search if desired count reached or no more results
         if len(results) >= amount:
             keepGoing = False
 
     # Sort by size (smallest first) to prioritize easier-to-seed torrents
     results.sort(key=lambda x: x['size'])
+
+    if max_size_bytes > 0:
+        print(f"Found {len(results)} torrents within size limit of {config.MAMD_MAX_TORRENT_SIZE} MB")
 
     return results
 
